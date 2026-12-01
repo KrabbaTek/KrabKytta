@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 # This Ruby file was written by Reece Turner (reeceturner1358@gmail.com)
-# For usage in KrabbaScript (https://github.com/khytryy/krabbascript)
+# for usage in KrabbaScript (https://github.com/khytryy/krabbascript)
 
 require 'yaml'
 
 # the main engine for Krabkytta
-class Krabkytta
+class KrabKytta
   # checks for all the simple things: line length, deprecated keywords, etc.
   def self.check file
     unless file && File.exist?(file)
@@ -19,12 +19,11 @@ class Krabkytta
 
     config_path = 'krabkytta.yaml'
 
-    # So fucking ironic
     # default values if no config is supplied so I don't have to change the foreach block
-    $character_limit   = 120
-    $name_scheme_word  = 'snake_case'
-    $deprecated_values = []
-    $naming_scheme = regexify_naming_scheme $name_scheme_word
+    @character_limit   = 120
+    @name_scheme_word  = 'snake_case'
+    @deprecated_values = []
+    @naming_scheme     = regexify_naming_scheme @name_scheme_word
 
     # allow the user to omit a config file
     # I decided to do this because you can get a lot of insight even without using the config file
@@ -35,12 +34,13 @@ class Krabkytta
         abort "#{key} is missing in krabkytta.yaml" unless config[key]
       end
 
-      $character_limit   = config['lines cant be over']
-      $name_scheme_word  = config['variable name scheme is']
-      $deprecated_values = config['deprecated words or symbols']
+      @character_limit   = config['lines cant be over']
+      @name_scheme_word  = config['variable name scheme is']
+      @deprecated_values = config['deprecated words or symbols']
 
-      $character_limit = $character_limit.gsub("characters", "").to_i
-      $naming_scheme = regexify_naming_scheme $name_scheme_word
+      # this should probably just use .gsub!
+      @character_limit = @character_limit.gsub("characters", "").to_i
+      @naming_scheme   = regexify_naming_scheme @name_scheme_word
 
     else
       puts 'No config file exists.'
@@ -53,40 +53,38 @@ class Krabkytta
       line_number = index + 1
       content     = line.chomp
 
-      if content.length > $character_limit
-        problems << "Line #{line_number} has #{content.length} characters which is over the limit of #{$character_limit} characters"
+      if content.length > @character_limit
+        problems << "Line #{line_number} has #{content.length} characters which is over the limit of #{@character_limit} characters"
       end
 
-      if (deprecated = $deprecated_values.find { |word| content.include? word })
+      if (deprecated = @deprecated_values.find { |word| content.include? word })
         problems << "Line #{line_number} contains #{deprecated}; usage of such a value is deprecated."
       end
 
-      # naming scheme
-      # TODO make this more detailed—
-      # Right now it will throw a lot of false negatives
       next if content.strip.empty? # don't flag blank lines
+      next if content.start_with? '#' # skip comments
 
-      unless content.match? $naming_scheme
-        problems << "Line #{line_number} does not match the naming scheme #{$name_scheme_word}"
+      unless content.match? @naming_scheme
+        problems << "Line #{line_number} does not match the naming scheme #{@name_scheme_word}"
       end
 
       # more than one expression on one line:
-      # val foo: I32 = “bar”; print(foo);
+      #   val foo: I32 = “bar”; print(foo);
       # The preferred approach is splitting that into two lines:
-      # val foo: I32 = “bar”;
-      # print(foo);
+      #   val foo: I32 = “bar”;
+      #   print(foo);
       if content.match?(/;.*;/)
         problems << "Line #{line_number} has two or more expressions on one line."
       end
 
       # avoid using the not operator (!) in while conditions:
-      # while !hungry { ... }
+      #   while !hungry { ... }
       # There are two solutions to this:
       # 1. refactor into a repeat loop:
-      # repeat { ... } until hungry
+      #   repeat { ... } until hungry
       # 2. change the variable name, preferably into the inverse.
       # For example, hungry -> full; tired -> energetic
-      # while full { ... }
+      #   while full { ... }
       if content.match?(/while !/)
         problems << <<-PROBLEM
         Line #{line_number} has a while loop with a negated condition.
@@ -105,7 +103,8 @@ class Krabkytta
         PROBLEM
       end
 
-      # this handles the opposite case — where they write repeat { ... } until !full
+      # this handles the opposite case — where they write:
+      #   repeat { ... } until !full
       if content.match?(/until !/)
         problems << <<-PROBLEM
         Line #{line_number} has a repeat loop with a negated condition.
@@ -144,14 +143,8 @@ class Krabkytta
     problems = check_when_blocks(file, problems)
     problems = check_var_usage(file, problems)
 
-    if problems.empty?
-      puts 'No problems were found in this file. Good work.'
-    else
-      problems.each { |problem| puts "#{problem}\n" }
-    end
+    problems
   end
-
-  private
 
   # check for when blocks with only one condition
   def self.check_when_blocks(file, problems)
@@ -197,8 +190,8 @@ class Krabkytta
 
       # foo = ..., foo += ..., but not foo == / <= / >=,
       # and not the var declaration itself
-      line.scan(/\b(\w+)\s*(?:\+|-|\*|\/)?=(?!=)/).flatten.each do |name|
-        reassigned << name unless declared.include?(name)
+      line.scan(/\b(\w+)\s*[+\-*\/]?=(?!=)/).flatten.each do |name|
+        reassigned << name unless declared.include? name
       end
     end
 
@@ -231,17 +224,5 @@ class Krabkytta
     else /.*/m # capture anything; any naming scheme will be valid
     end
   end
-end
-
-file = ARGV[0]
-
-abort 'Please pass a file to check' unless file
-
-begin
-  Krabkytta.check file
-rescue StandardError => error
-  # The most likely reason for KrabKytta to break is a malformed config file
-  puts error.message
-  abort 'An error occured. Please ensure your krabkytta.yaml file is in order'
 end
 
